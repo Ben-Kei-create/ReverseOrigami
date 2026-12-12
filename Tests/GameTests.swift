@@ -1,0 +1,193 @@
+import Foundation
+import XCTest
+
+@testable import Core
+
+final class GameTests: XCTestCase {
+  func testOpening() {
+    var g = Game()
+    XCTAssertEqual(g.count(0), 60)
+    XCTAssertEqual(g.count(1), 2)
+    XCTAssertEqual(g.count(2), 2)
+    XCTAssertEqual(
+      g.legal.filter {
+        if case .place = $0 { return true }
+        return false
+      }.count, 4)
+    XCTAssertFalse(g.play(.place(0)))
+    XCTAssertEqual(g.moves, 0)
+    XCTAssertTrue(g.play(.place(19)))
+    XCTAssertEqual(g.cells[27], 1)
+    XCTAssertEqual(g.count(1), 4)
+    XCTAssertEqual(g.count(2), 1)
+  }
+
+  func testEightDirections() {
+    var g = Game()
+    g.cells = Array(repeating: 0, count: 64)
+    for d in [-9, -8, -7, -1, 1, 7, 8, 9] {
+      g.cells[27 + d] = 2
+      g.cells[27 + 2 * d] = 1
+    }
+    XCTAssertEqual(g.targets(.place(27)).count, 8)
+    g.play(.place(27))
+    XCTAssertEqual(g.count(1), 17)
+  }
+
+  func testGeometry() {
+    XCTAssertEqual(Crease.all.count, 40)
+    XCTAssertEqual(Crease.all[20].mirror(33), 12)
+    XCTAssertEqual(Crease.all[29].mirror(0), 27)
+    XCTAssertEqual(Crease.all[29].mirror(17), 17)
+    for line in Crease.all {
+      XCTAssertFalse(line.pairs.isEmpty)
+      var seen = Set<Int>()
+      for (a, b) in line.pairs {
+        XCTAssertEqual(line.mirror(b), a)
+        XCTAssertEqual(line.mirror(a), b)
+        XCTAssertTrue(seen.insert(a).inserted && seen.insert(b).inserted)
+        XCTAssertTrue((0..<64).contains(b))
+      }
+    }
+  }
+
+  func testPreview() {
+    for seed in 0..<60 {
+      var g = Game()
+      g.cells = Game(.endless, seed: UInt64(seed)).cells
+      for f in Crease.all.indices {
+        var copy = g
+        let hit = g.targets(.fold(f))
+        XCTAssertEqual(hit, g.targets(.fold(f)))
+        XCTAssertEqual(copy.play(.fold(f)), !hit.isEmpty)
+        XCTAssertEqual(hit.count % 2, 0)
+        for i in 0..<64 { XCTAssertEqual(copy.cells[i], hit.contains(i) ? 0 : g.cells[i]) }
+      }
+    }
+  }
+
+  func testLessons() {
+    var g = Game()
+    for (i, l) in Lesson.steps.enumerated() {
+      if i != 14 { g = l.game }
+      if let m = l.expected {
+        let hit = g.targets(m)
+        XCTAssertEqual(g.play(m), ![2, 12].contains(i), "step \(i)")
+        if i == 4 {
+          XCTAssertEqual(Set(hit), [11, 51, 17, 41])
+          XCTAssertEqual(g.cells[29], 2)
+          XCTAssertEqual(g.cells[37], 1)
+        }
+      } else {
+        for _ in 0..<(i == 16 ? 2 : 3) {
+          XCTAssertFalse(g.legal.isEmpty)
+          if let m = g.legal.first { g.play(m) }
+        }
+      }
+    }
+  }
+
+  func testEndless() throws {
+    for seed in 0..<100 {
+      var g = Game(.endless, seed: UInt64(seed))
+      XCTAssertEqual(g.count(1), 6)
+      XCTAssertEqual(g.count(2), 6)
+      XCTAssertFalse(g.legal.isEmpty)
+      for _ in 0..<5 {
+        guard let m = g.legal.first else { break }
+        let n = g.count(0)
+        let old = g.moves
+        let hit = g.targets(m).count
+        var restored = try JSONDecoder().decode(Game.self, from: JSONEncoder().encode(g))
+        XCTAssertTrue(restored.valid)
+        restored.play(m)
+        g.play(m)
+        XCTAssertEqual(restored.cells, g.cells)
+        XCTAssertEqual(g.count(0), n + hit - 3)
+        XCTAssertEqual(g.next, old % 2 == 0 ? 1 : 2)
+        XCTAssertEqual(g.moves, old + 1)
+      }
+    }
+  }
+
+  func testLimits() {
+    var g = Game(.endless)
+    g.cells = Array(repeating: 1, count: 64)
+    g.cells[0] = 0
+    g.cells[1] = 0
+    g.refill(3)
+    XCTAssertEqual(g.next, 2)
+    XCTAssertEqual(g.count(0), 0)
+    XCTAssertFalse(g.legal.isEmpty)
+    g = Game(rules: Rules(turns: 1))
+    g.play(.place(19))
+    XCTAssertTrue(g.ended)
+    g = Game()
+    g.record()
+    g.record()
+    XCTAssertTrue(g.draw)
+    g = Game(rules: Rules(repetition: false))
+    g.record()
+    g.record()
+    XCTAssertFalse(g.draw)
+    g.cells = Array(repeating: 1, count: 64)
+    XCTAssertTrue(g.play(.fold(0)))
+    XCTAssertFalse(g.ended)
+    XCTAssertTrue(g.play(.fold(3)))
+    g = Lesson.steps[6].game
+    g.play(.fold(10))
+    XCTAssertEqual(g.passes, 2)
+    XCTAssertTrue(g.ended)
+  }
+
+  func testCPU() {
+    for mode in [Mode.easy, .normal, .hard] {
+      var g = Game(mode)
+      g.play(.place(19))
+      XCTAssertTrue(g.legal.contains(g.bestMove()!))
+      g.ended = true
+      XCTAssertNil(g.bestMove())
+    }
+  }
+}
+
+extension GameTests {
+  func testSnapBothDirections() {
+    for (i, c) in Crease.all.enumerated() {
+      for (a, b) in [(c.a, c.b), (c.b, c.a)] {
+        let x = Double(b.x)
+        let y = Double(b.y)
+        XCTAssertEqual(Snap.candidate(from: a, x: x, y: y, current: nil), i)
+        XCTAssertNil(Snap.candidate(from: a, x: x + 0.5, y: y, current: nil))
+        XCTAssertEqual(Snap.candidate(from: a, x: x + 0.5, y: y, current: i), i)
+        XCTAssertNil(Snap.candidate(from: a, x: 4, y: 4, current: i))
+      }
+    }
+  }
+
+  func testEndlessTerminalAndCorruptSave() {
+    var g = Game(.endless, seed: 0)
+    g.cells = Array(repeating: 0, count: 64)
+    g.cells[9] = 2
+    g.cells[49] = 2
+    for seed in 0..<100 {
+      var sample = g
+      sample.random.state = UInt64(seed)
+      sample.play(.fold(10))
+      XCTAssertEqual(sample.count(0), 61)
+      XCTAssertEqual(sample.moves, 1)
+      if sample.ended {
+        XCTAssertTrue(sample.legal.isEmpty)
+        break
+      }
+      XCTAssertLessThan(seed, 99)
+    }
+    g.version = 2
+    XCTAssertFalse(g.valid)
+    g.version = 1
+    g.cells[0] = 3
+    XCTAssertFalse(g.valid)
+    g.cells.removeFirst()
+    XCTAssertFalse(g.valid)
+  }
+}
