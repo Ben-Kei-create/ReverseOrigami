@@ -7,8 +7,10 @@ permissions:
   contents: read
 jobs:
   capture:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 18
+    env:
+      CAPTURE_ROOT: /tmp/OriversiBuild
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,15 +22,21 @@ jobs:
             grep -E 'error:|failed' /tmp/tests.log | head -20 | sed 's/^/::error::/'
             exit 1
           }
-      - name: Build and capture
+      - name: Build iOS simulator app
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          Scripts/capture.sh 2>&1 | tee /tmp/capture.log || {
+          Scripts/capture.sh build 2>&1 | tee /tmp/capture.log || {
             grep -E 'error:|failed|Invalid' /tmp/capture.log | head -20 | sed 's/^/::error::/'
             tail -8 /tmp/capture.log | sed 's/^/::error::/'
             exit 1
           }
+      - name: Boot iPhone
+        timeout-minutes: 6
+        run: Scripts/capture.sh boot
+      - name: Capture scenes
+        timeout-minutes: 4
+        run: Scripts/capture.sh shoot
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
