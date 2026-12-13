@@ -11,6 +11,7 @@ extension UIColor {
 
 struct Board: UIViewRepresentable {
   let game: Game
+  let cover: Cover
   let lesson: Int?
   let animation: Move?
   let enabled: Bool
@@ -30,7 +31,7 @@ struct Board: UIViewRepresentable {
   func updateUIView(_ view: Table, context: Context) {
     view.model = self
     let key =
-      "\(enabled)-\(game.id)-\(game.moves)-\(String(describing:animation))-\(marks)-\(preview)-\(String(describing:lesson))"
+      "\(cover.rawValue)-\(enabled)-\(game.id)-\(game.moves)-\(String(describing:animation))-\(marks)-\(preview)-\(String(describing:lesson))"
     if !enabled { view.clear() }
     if key != view.key {
       view.key = key
@@ -52,13 +53,14 @@ final class Table: SCNView {
   func setup() {
     scene = SCNScene()
     backgroundColor = .clear
+    isOpaque = false
     antialiasingMode = .multisampling4X
     let root = scene!.rootNode
     let eye = SCNNode()
     eye.camera = SCNCamera()
     eye.camera?.usesOrthographicProjection = true
     eye.camera?.orthographicScale = 8.75
-    eye.position = SCNVector3(0, -6, 20)
+    eye.position = SCNVector3(0, -8, 20)
     eye.look(at: SCNVector3Zero)
     root.addChildNode(eye)
     pointOfView = eye
@@ -66,7 +68,7 @@ final class Table: SCNView {
       let lamp = SCNNode()
       lamp.light = SCNLight()
       lamp.light?.type = type
-      lamp.light?.intensity = type == .ambient ? 570 : 650
+      lamp.light?.intensity = type == .ambient ? 430 : 590
       lamp.position = SCNVector3(-5, 7, 10)
       lamp.look(at: SCNVector3Zero)
       root.addChildNode(lamp)
@@ -111,6 +113,7 @@ final class Table: SCNView {
       hinge.position = pivot
       hinge.pivot = SCNMatrix4MakeTranslation(pivot.x, pivot.y, pivot.z)
     }
+    let palette = model.cover.palette
     let hit = model.animation.map { game.targets($0) } ?? []
     let preview = snapped.map { game.targets(.fold($0)) } ?? []
     let duration = model.reduced ? 0.04 : 0.32
@@ -134,18 +137,48 @@ final class Table: SCNView {
           if j == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         path.close()
+        let sheet = moving ? hinge : surface
+        // The face is matte. Lighting affects the edge, the reverse and the pieces.
         let shape = SCNShape(path: path, extrusionDepth: 0.042)
-        shape.chamferRadius = 0.009
-        let tile = node(shape, .init(0, 0, -0.021), .jade, moving ? hinge : surface)
-        let back = SCNMaterial()
-        back.diffuse.contents = UIColor(red: 0.48, green: 0.62, blue: 0.53, alpha: 1)
-        shape.materials = [shape.materials[0], back, back, back]
-        let grid = SCNShape(
-          path: UIBezierPath(
-            cgPath: path.cgPath.copy(
-              strokingWithWidth: 0.016, lineCap: .butt, lineJoin: .round, miterLimit: 1)),
-          extrusionDepth: 0.002)
-        node(grid, .init(0, 0, 0.002), .paper.withAlphaComponent(0.48), tile.parent!)
+        let shade = CGFloat(x + y) / 14
+        let green = UIColor(
+          red: 0.12 - 0.05 * shade, green: 0.37 - 0.13 * shade, blue: 0.30 - 0.10 * shade, alpha: 1)
+        node(shape, .init(0, 0, -0.021), green, sheet)
+        shape.firstMaterial?.lightingModel = .constant
+        for (j, p) in vertices.enumerated() {
+          let a = world(p)
+          let b = world(vertices[(j + 1) % vertices.count])
+          let length = hypot(b.x - a.x, b.y - a.y)
+          let edge = SCNBox(width: CGFloat(length), height: 0.014, length: 0.003, chamferRadius: 0)
+          node(
+            edge, .init((a.x + b.x) / 2, (a.y + b.y) / 2, 0.002),
+            UIColor(red: 0.41, green: 0.55, blue: 0.46, alpha: 1), sheet
+          ).eulerAngles.z = atan2(b.y - a.y, b.x - a.x)
+          edge.firstMaterial?.lightingModel = .constant
+        }
+        if moving {
+          // Split only complete tiles. A cut tile already follows the fold diagonal.
+          let (slash, top, bottom) = model.cover.facets(x, y)
+          let facets =
+            vertices.count == 3
+            ? [vertices]
+            : (slash
+              ? [[corners[0], corners[1], corners[3]], [corners[1], corners[2], corners[3]]]
+              : [[corners[0], corners[1], corners[2]], [corners[0], corners[2], corners[3]]])
+          for (index, points) in facets.enumerated() {
+            let reverse = UIBezierPath()
+            for (j, p) in points.enumerated() {
+              let v = world(p)
+              let point = CGPoint(x: CGFloat(v.x), y: CGFloat(v.y))
+              if j == 0 { reverse.move(to: point) } else { reverse.addLine(to: point) }
+            }
+            reverse.close()
+            let face = SCNShape(path: reverse, extrusionDepth: 0.002)
+            node(face, .init(0, 0, -0.045), palette[index == 0 ? top : bottom], hinge)
+            face.firstMaterial?.specular.contents = UIColor(
+              white: model.cover == .gilded ? 0.65 : 0.12, alpha: 1)
+          }
+        }
       }
       let moving =
         folding.map { $0.sign * ($0.nx * (2 * x + 1) + $0.ny * (2 * y + 1) - 2 * $0.k) > 0 }
@@ -153,10 +186,19 @@ final class Table: SCNView {
       let parent = moving ? hinge : surface
       let color = game.cells[i]
       if color != 0 {
+        let contact = SCNCylinder(radius: 0.402, height: 0.004)
+        let shadow = node(
+          contact, .init(center.x + 0.024, center.y - 0.032, 0.006),
+          UIColor.black.withAlphaComponent(0.38), parent)
+        shadow.eulerAngles.x = .pi / 2
         let disc = SCNCylinder(radius: 0.385, height: 0.12)
         disc.radialSegmentCount = 64
         let piece = node(disc, center, color == 1 ? .ink : .paper, parent)
         piece.eulerAngles.x = .pi / 2
+        disc.firstMaterial?.specular.contents = UIColor(white: 0.28, alpha: 1)
+        let rim = SCNTorus(ringRadius: 0.37, pipeRadius: 0.012)
+        node(rim, .init(0, 0.057, 0), color == 1 ? UIColor(white: 0.27, alpha: 1) : .paper, piece)
+
         if moving {
           // Inverted ink on the reverse side of the paper.
           let reverse = SCNCylinder(radius: 0.38, height: 0.025)
@@ -169,6 +211,7 @@ final class Table: SCNView {
         }
         if hit.contains(i) {
           if folding != nil {
+            shadow.runAction(.sequence([.wait(duration: duration), .fadeOut(duration: 0.04)]))
             piece.runAction(
               .sequence([
                 .wait(duration: duration), .scale(to: 0, duration: model.reduced ? 0.03 : 0.14),
@@ -207,6 +250,12 @@ final class Table: SCNView {
     if let c = folding, !model.reduced {
       let norm = sqrt(Float(c.nx * c.nx + c.ny * c.ny))
       let axis = SCNVector3(Float(-c.ny * c.sign) / norm, Float(-c.nx * c.sign) / norm, 0)
+      #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["ORIVERSI_CAPTURE"] == "fold" {
+          hinge.rotation = SCNVector4(axis.x, axis.y, axis.z, 2.35)
+          return
+        }
+      #endif
       let close = SCNAction.rotate(by: .pi, around: axis, duration: duration)
       close.timingMode = .easeInEaseOut
       hinge.runAction(.sequence([close, .wait(duration: 0.14), close.reversed()]))

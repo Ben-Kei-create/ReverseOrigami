@@ -30,7 +30,7 @@ app="$out/Build/Products/Debug-iphonesimulator/Oriversi.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl install "$device" "$app"
 mkdir -p Screenshots
-for scene in home duel endless lesson; do
+for scene in home duel endless lesson shop fold; do
   SIMCTL_CHILD_ORIVERSI_CAPTURE=$scene xcrun simctl launch --terminate-running-process "$device" "$bundle"
   sleep 10
   xcrun simctl io "$device" screenshot "Screenshots/$scene.png"

@@ -8,7 +8,7 @@ permissions:
 jobs:
   capture:
     runs-on: macos-26
-    timeout-minutes: 18
+    timeout-minutes: 25
     env:
       CAPTURE_ROOT: /tmp/OriversiBuild
     steps:
@@ -32,11 +32,13 @@ jobs:
             exit 1
           }
       - name: Boot iPhone
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: Scripts/capture.sh boot
       - name: Capture scenes
-        timeout-minutes: 4
+        timeout-minutes: 8
         run: Scripts/capture.sh shoot
+      - name: Check screenshot colors
+        run: swift Scripts/CheckBoard.swift
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:

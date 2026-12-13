@@ -191,3 +191,36 @@ extension GameTests {
     XCTAssertFalse(g.valid)
   }
 }
+
+extension GameTests {
+  func testCoverEconomy() throws {
+    var state = CollectionState()
+    var game = Game(.endless, seed: 42)
+    state.credit(game, training: false)
+    game.play(try XCTUnwrap(game.legal.first))
+    state.credit(game, training: true)
+    var duel = Game()
+    duel.play(.place(19))
+    state.credit(duel, training: false)
+    XCTAssertEqual(state.points, 0)
+    state.credit(game, training: false)
+    state.credit(game, training: false)
+    XCTAssertEqual(state.points, 1)
+    state.equip(.indigo)
+    XCTAssertEqual(state.selected, .linen)
+    for seed in 1..<10 {
+      var next = Game(.endless, seed: UInt64(seed))
+      next.play(try XCTUnwrap(next.legal.first))
+      state.credit(next, training: false)
+    }
+    state.equip(.indigo)
+    XCTAssertEqual(state.points, 0)
+    XCTAssertEqual(state.selected, .indigo)
+    var restored = try JSONDecoder().decode(CollectionState.self, from: JSONEncoder().encode(state))
+    restored.equip(.linen)
+    restored.equip(.indigo)
+    XCTAssertEqual(restored.selected, .indigo)
+    XCTAssertEqual(restored.points, 0)
+    XCTAssertFalse(restored.owned.contains(.gilded))
+  }
+}

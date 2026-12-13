@@ -62,7 +62,17 @@ struct Home: View {
   @State private var token = UUID()
   @State private var holding = false
   @State private var holdTask: Task<Void, Never>?
-  private let gold = Color(uiColor: .gold)
+  private var gold: Color { playing ? Color(uiColor: .jade) : Color(uiColor: .gold) }
+  @State private var shop = false
+  @AppStorage("covers.v1") private var savedCovers = Data()
+  private var collection: CollectionState {
+    (try? JSONDecoder().decode(CollectionState.self, from: savedCovers)) ?? CollectionState()
+  }
+  private func updateCollection(_ change: (inout CollectionState) -> Void) {
+    var state = collection
+    change(&state)
+    if let data = try? JSONEncoder().encode(state) { savedCovers = data }
+  }
   private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
   private var reduced: Bool { short || reduceMotion }
   private var japanese: Bool {
@@ -82,21 +92,34 @@ struct Home: View {
   var body: some View {
     ZStack {
       LinearGradient(
-        colors: [Color(uiColor: .jade), Color(red: 0.09, green: 0.21, blue: 0.18)],
+        colors: playing
+          ? [Color(uiColor: .paper), Color(red: 0.85, green: 0.82, blue: 0.75)]
+          : [Color(uiColor: .jade), Color(red: 0.09, green: 0.21, blue: 0.18)],
         startPoint: .topLeading, endPoint: .bottomTrailing
       ).ignoresSafeArea()
       if splash {
         Emblem(angle: angle).scaleEffect(y: vanish ? 0.01 : 1).opacity(vanish ? 0 : 1)
           .task {
             #if targetEnvironment(simulator)
-            if let scene = ProcessInfo.processInfo.environment["ORIVERSI_CAPTURE"] {
-              splash = false
-              language = "ja"
-              if scene == "duel" { game = Game(); playing = true }
-              if scene == "lesson" { teach(4) }
-              if scene == "endless" { game = Game(.endless, seed: 42); playing = true }
-              return
-            }
+              if let scene = ProcessInfo.processInfo.environment["ORIVERSI_CAPTURE"] {
+                splash = false
+                language = "ja"
+                if scene == "shop" { shop = true }
+                if scene == "fold" {
+                  teach(4)
+                  animation = .fold(10)
+                }
+                if scene == "duel" {
+                  game = Game()
+                  playing = true
+                }
+                if scene == "lesson" { teach(4) }
+                if scene == "endless" {
+                  game = Game(.endless, seed: 42)
+                  playing = true
+                }
+                return
+              }
             #endif
             if !reduced {
               try? await Task.sleep(for: .milliseconds(150))
@@ -113,8 +136,12 @@ struct Home: View {
         menu
       }
     }
-    .foregroundStyle(Color(uiColor: .paper))
+    .foregroundStyle(Color(uiColor: playing ? UIColor.ink : UIColor.paper))
+    .preferredColorScheme(playing ? .light : .dark)
     .tint(gold)
+    .sheet(isPresented: $shop) {
+      CoverShop(state: collection, ja: japanese) { cover in updateCollection { $0.equip(cover) } }
+    }
     .sheet(isPresented: $settings) { preferences }
     .alert(t("保存データを読み込めません", "Cannot restore game"), isPresented: $corrupt) {
       Button("OK") { save = Data() }
@@ -174,6 +201,13 @@ struct Home: View {
           schedule()
         }.foregroundStyle(gold)
       }
+      Button {
+        shop = true
+      } label: {
+        Label(
+          t("裏面カバー", "Covers") + "   ·   \(collection.points) pt", systemImage: "square.stack.3d.up"
+        )
+      }.foregroundStyle(gold)
       Button("1P    /    ENDLESS") { start(.endless) }
       Button("2P    /    DUEL") { start(.duel) }
       Menu("VS CPU") {
@@ -265,16 +299,22 @@ struct Home: View {
           Text("BEST  \(max(best,game.moves))")
           Text(game.next == 2 ? "NEXT  ○ ● ○" : "NEXT  ● ○ ●")
         } else {
-          Text("●  \(game.count(1))").foregroundStyle(game.turn == 1 ? gold : .white)
+          Text("●  \(game.count(1))").foregroundStyle(game.turn == 1 ? gold : .secondary)
           Text(game.turn == 1 ? "BLACK" : "WHITE").font(.caption)
-          Text("\(game.count(2))  ○").foregroundStyle(game.turn == 2 ? gold : .white)
+          Text("\(game.count(2))  ○").foregroundStyle(game.turn == 2 ? gold : .secondary)
           if game.rules.minutes > 0 { Text("\(max(0,game.rules.minutes*60-game.seconds))s") }
         }
       }.font(.headline.monospacedDigit())
       Text(instruction).font(.subheadline).multilineTextAlignment(.center).frame(minHeight: 44)
         .padding(.horizontal)
+      if game.solo && lesson == nil {
+        Text("\(collection.points) pt  ·  " + collection.selected.title(japanese)).font(
+          .caption.monospacedDigit()
+        ).foregroundStyle(gold)
+      }
       Board(
-        game: game, lesson: lesson, animation: animation, enabled: interactive, reduced: reduced,
+        game: game, cover: collection.selected, lesson: lesson, animation: animation,
+        enabled: interactive, reduced: reduced,
         hint: hint, submit: submit
       )
       .aspectRatio(1, contentMode: .fit)
@@ -434,7 +474,10 @@ struct Home: View {
     animation = nil
     token = UUID()
     let passes = game.passes
-    game.play(move)
+    guard game.play(move) else { return }
+    if game.solo && lesson == nil {
+      updateCollection { $0.credit(game, training: false) }
+    }
     if let lesson {
       if lesson == 15 && game.moves < 3 {
         if game.ended { teach(15) }
