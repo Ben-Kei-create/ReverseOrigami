@@ -154,7 +154,7 @@ final class Table: SCNView {
       let color = game.cells[i]
       if color != 0 {
         let disc = SCNCylinder(radius: 0.385, height: 0.12)
-        disc.chamferRadius = 0.035
+        disc.radialSegmentCount = 64
         let piece = node(disc, center, color == 1 ? .ink : .paper, parent)
         piece.eulerAngles.x = .pi / 2
         if moving {
