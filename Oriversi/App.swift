@@ -88,6 +88,16 @@ struct Home: View {
       if splash {
         Emblem(angle: angle).scaleEffect(y: vanish ? 0.01 : 1).opacity(vanish ? 0 : 1)
           .task {
+            #if targetEnvironment(simulator)
+            if let scene = ProcessInfo.processInfo.environment["ORIVERSI_CAPTURE"] {
+              splash = false
+              language = "ja"
+              if scene == "duel" { game = Game(); playing = true }
+              if scene == "lesson" { teach(4) }
+              if scene == "endless" { game = Game(.endless, seed: 42); playing = true }
+              return
+            }
+            #endif
             if !reduced {
               try? await Task.sleep(for: .milliseconds(150))
               withAnimation(.easeInOut(duration: 0.4)) { angle = 180 }

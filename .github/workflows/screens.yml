@@ -1,0 +1,22 @@
+name: iPhone screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-screenshots]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swift test
+      - run: Scripts/capture.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oriversi-iPhone
+          path: Screenshots/*.png
+          if-no-files-found: error
