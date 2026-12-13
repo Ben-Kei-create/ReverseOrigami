@@ -50,6 +50,20 @@ final class Table: SCNView {
   private let feedback = UIImpactFeedbackGenerator(style: .light)
   private var lastClick: TimeInterval = 0
 
+  // Fit the eight playable columns to the view, reserving a margin for edge touches.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let camera = pointOfView?.camera, bounds.width > 0, bounds.height > 0 else { return }
+    let a = projectPoint(SCNVector3(-4, 0, 0))
+    let b = projectPoint(SCNVector3(4, 0, 0))
+    let measured = Double(abs(b.x - a.x))
+    let desired = Double(min(bounds.width, bounds.height)) * 8 / 8.75
+    let scale = camera.orthographicScale * measured / desired
+    if (4.0...9.0).contains(scale), abs(measured - desired) > 1 {
+      camera.orthographicScale = scale
+    }
+  }
+
   func setup() {
     scene = SCNScene()
     backgroundColor = .clear
@@ -59,7 +73,7 @@ final class Table: SCNView {
     let eye = SCNNode()
     eye.camera = SCNCamera()
     eye.camera?.usesOrthographicProjection = true
-    eye.camera?.orthographicScale = 8.75
+    eye.camera?.orthographicScale = 4.375
     eye.position = SCNVector3(0, -8, 20)
     eye.look(at: SCNVector3Zero)
     root.addChildNode(eye)

@@ -15,6 +15,29 @@ func coverage(_ scene: String) -> Int {
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
   }
+  var rows = [String]()
+  for y in stride(from: 180, through: 76, by: -8) {
+    var row = ""
+    for x in stride(from: 4, to: n, by: 8) {
+      let i = (y * n + x) * 4
+      let r = Int(pixels[i])
+      let g = Int(pixels[i + 1])
+      let b = Int(pixels[i + 2])
+      if g > r + 20 && g > b && g < 135 {
+        row += "G"
+      } else if r > 200 && g > 200 {
+        row += "."
+      } else if g < 50 {
+        row += "K"
+      } else if g > r {
+        row += "g"
+      } else {
+        row += "o"
+      }
+    }
+    rows.append(row)
+  }
+  print("::notice::\(scene) sample: " + rows.joined(separator: "/"))
   var green = 0
   for y in 92..<164 {
     for x in 32..<224 {
