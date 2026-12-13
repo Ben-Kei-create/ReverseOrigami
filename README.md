@@ -30,3 +30,15 @@ xcodebuild -project Oriversi.xcodeproj -scheme Oriversi -destination 'generic/pl
 Swift 5.9 以降でリポジトリ直下から `swift test` を実行します。対象は Core のみです。アプリのビルドには Apple の SDK が必要です。
 
 初回の実機確認では、四隅のタッチ位置、角折りと対角折りでの固定駒、プレビューと消滅結果、音と触覚、操作中断と再開、VoiceOver、CPU 応答時間を確認してください。アイコンと効果音は暫定です。TestFlight 配布・ストア申請は未実施です。
+
+## iPhone シミュレータでのスクリーンショット
+
+Mac に Xcode 16 以降と iPhone 16 Pro 対応の iOS シミュレータランタイムがある場合、リポジトリ直下で次を実行できます。
+
+```sh
+./Scripts/capture.sh
+```
+
+撮影専用の端末を作成し、アプリをビルドして起動します。ホーム、対戦開始、1P（シード42）、チュートリアル第4章の画像を `Screenshots/` に保存し、終了時に専用端末を削除します。通常のシミュレータや実機の保存データは使用しません。画面遷移は撮影用の環境変数で指定するため、操作や音・振動は別途確認してください。
+
+GitHub では Actions の「iPhone screenshots」から Run workflow を選び、成功した実行の Artifacts で Oriversi-iPhone をダウンロードできます。

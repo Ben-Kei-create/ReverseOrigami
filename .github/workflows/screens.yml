@@ -10,12 +10,27 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: swift test
-      - run: Scripts/capture.sh
-      - uses: actions/upload-artifact@v4
+      - name: Test Swift core
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee /tmp/tests.log || {
+            grep -E 'error:|failed' /tmp/tests.log | head -20 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Build and capture
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          Scripts/capture.sh 2>&1 | tee /tmp/capture.log || {
+            grep -E 'error:|failed|Invalid' /tmp/capture.log | head -20 | sed 's/^/::error::/'
+            tail -8 /tmp/capture.log | sed 's/^/::error::/'
+            exit 1
+          }
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
         with:
           name: Oriversi-iPhone
           path: Screenshots/*.png
