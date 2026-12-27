@@ -40,7 +40,7 @@
 			buildConfigurationList = 00000000000000000000000A;
 			compatibilityVersion = "Xcode 16.0";
 			developmentRegion = "en";
-			knownRegions = ("en","ja","Base");
+			knownRegions = ("en","ja","zh-Hant","es","fr","ko","de","Base");
 			mainGroup = 000000000000000000000002;
 			productRefGroup = 000000000000000000000003;
 			projectDirPath = "";
@@ -76,9 +76,10 @@
 				CODE_SIGN_STYLE = "Automatic";
 				GENERATE_INFOPLIST_FILE = "YES";
 				DEVELOPMENT_TEAM = "7R927F3U4V";
-				INFOPLIST_KEY_CFBundleDisplayName = "オリバーシ";
+				INFOPLIST_KEY_CFBundleDisplayName = "Oriversi";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.puzzle-games";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Oriversi";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";
@@ -105,9 +106,10 @@
 				CODE_SIGN_STYLE = "Automatic";
 				GENERATE_INFOPLIST_FILE = "YES";
 				DEVELOPMENT_TEAM = "7R927F3U4V";
-				INFOPLIST_KEY_CFBundleDisplayName = "オリバーシ";
+				INFOPLIST_KEY_CFBundleDisplayName = "Oriversi";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = "NO";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.puzzle-games";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Oriversi";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";

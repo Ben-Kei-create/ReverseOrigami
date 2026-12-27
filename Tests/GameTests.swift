@@ -222,5 +222,86 @@ extension GameTests {
     XCTAssertEqual(restored.selected, .indigo)
     XCTAssertEqual(restored.points, 0)
     XCTAssertFalse(restored.owned.contains(.gilded))
+    XCTAssertTrue(restored.valid)
+  }
+}
+
+extension GameTests {
+  func testValidRejectsTamperedSaves() throws {
+    var g = Game()
+    XCTAssertTrue(g.valid)
+    XCTAssertFalse(g.legal.isEmpty)
+    let encoded = try JSONEncoder().encode(g)
+    XCTAssertTrue(try JSONDecoder().decode(Game.self, from: encoded).valid)
+
+    g.used = [-1, 0, 0]
+    XCTAssertFalse(g.valid)
+    g = Game()
+    g.moves = -1
+    XCTAssertFalse(g.valid)
+    g = Game()
+    g.seconds = -4
+    XCTAssertFalse(g.valid)
+    g = Game()
+    g.vanished = 3
+    XCTAssertFalse(g.valid)
+    g = Game()
+    g.largest = 2
+    g.vanished = 0
+    XCTAssertFalse(g.valid)
+    g = Game()
+    g.history[g.key] = 0
+    XCTAssertFalse(g.valid)
+    g = Game()
+    g.cells = Array(repeating: 0, count: 64)
+    XCTAssertTrue(g.valid)
+    XCTAssertTrue(g.legal.isEmpty)
+  }
+
+  func testFoldLimitAndSoloPlace() {
+    var g = Game(rules: Rules(folds: 1))
+    let openingFold = g.legal.first { if case .fold = $0 { return true }; return false }
+    XCTAssertNotNil(openingFold)
+    XCTAssertTrue(g.play(openingFold!))
+    XCTAssertEqual(g.used, [0, 1, 0])
+    if g.turn == 2, let reply = g.legal.first {
+      XCTAssertTrue(g.play(reply))
+    }
+    XCTAssertEqual(g.turn, 1)
+    XCTAssertTrue(g.legal.allSatisfy { if case .fold = $0 { return false }; return true })
+
+    var solo = Game(.endless, seed: 7)
+    XCTAssertTrue(solo.targets(.place(0)).isEmpty)
+    XCTAssertFalse(solo.legal.contains(.place(0)))
+    XCTAssertFalse(solo.play(.place(0)))
+  }
+
+  func testCreaseEndpointsAndLessonKeys() {
+    XCTAssertEqual(Crease.all.count, 40)
+    for crease in Crease.all {
+      XCTAssertNotEqual(crease.a, crease.b)
+      for point in [crease.a, crease.b] {
+        XCTAssertTrue((0...8).contains(point.x) && (0...8).contains(point.y))
+        XCTAssertTrue(point.x == 0 || point.y == 0 || point.x == 8 || point.y == 8)
+      }
+    }
+    XCTAssertEqual(Lesson.steps.count, 17)
+    XCTAssertEqual(Set(Lesson.steps.map(\.key)).count, 17)
+    for (i, lesson) in Lesson.steps.enumerated() {
+      XCTAssertEqual(lesson.key, String(format: "lesson.%02d", i))
+    }
+  }
+
+  func testPassGivesTurnBackAndCollectionRejectsNegative() {
+    var g = Lesson.steps[6].game
+    XCTAssertTrue(g.play(.fold(10)))
+    XCTAssertTrue(g.ended)
+    XCTAssertEqual(g.passes, 2)
+
+    var state = CollectionState()
+    XCTAssertTrue(state.valid)
+    state.equip(.gilded)
+    XCTAssertEqual(state.selected, .linen)
+    XCTAssertTrue(state.valid)
   }
 }

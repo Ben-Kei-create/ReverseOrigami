@@ -94,7 +94,12 @@ struct Game: Codable {
   func count(_ color: Int) -> Int { cells.filter { $0 == color }.count }
   var valid: Bool {
     version == 1 && cells.count == 64 && cells.allSatisfy { (0...2).contains($0) }
-      && used.count == 3 && (1...2).contains(turn) && (1...2).contains(next)
+      && used.count == 3 && used[0] == 0 && used[1] >= 0 && used[2] >= 0
+      && (1...2).contains(turn) && (1...2).contains(next)
+      && moves >= 0 && seconds >= 0 && vanished >= 0 && vanished % 2 == 0
+      && largest >= 0 && largest <= vanished && passes >= 0
+      && rules.folds >= 0 && rules.turns >= 0 && rules.minutes >= 0
+      && history.values.allSatisfy { $0 > 0 }
   }
 
   init(_ mode: Mode = .duel, rules: Rules = Rules(), seed: UInt64 = .random(in: 0 ... .max)) {

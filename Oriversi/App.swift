@@ -62,11 +62,16 @@ struct Home: View {
   @State private var token = UUID()
   @State private var holding = false
   @State private var holdTask: Task<Void, Never>?
+  @State private var resetProgress = false
   private var gold: Color { playing ? Color(uiColor: .jade) : Color(uiColor: .gold) }
   @State private var shop = false
   @AppStorage("covers.v1") private var savedCovers = Data()
+  private var l10n: L10n { L10n(language: language) }
   private var collection: CollectionState {
-    (try? JSONDecoder().decode(CollectionState.self, from: savedCovers)) ?? CollectionState()
+    guard let state = try? JSONDecoder().decode(CollectionState.self, from: savedCovers),
+      state.valid
+    else { return CollectionState() }
+    return state
   }
   private func updateCollection(_ change: (inout CollectionState) -> Void) {
     var state = collection
@@ -75,18 +80,19 @@ struct Home: View {
   }
   private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
   private var reduced: Bool { short || reduceMotion }
-  private var japanese: Bool {
-    language == "ja"
-      || (language == "auto" && Locale.preferredLanguages.first?.hasPrefix("ja") == true)
-  }
-  private func t(_ ja: String, _ en: String) -> String { japanese ? ja : en }
   private var interactive: Bool {
     playing && phase == .active && animation == nil && !game.cpu && !game.ended
   }
   private var result: String {
-    if game.solo { return "GAME OVER   ·   \(game.moves)" }
-    if game.draw || game.count(1) == game.count(2) { return "DRAW" }
-    return game.count(1) > game.count(2) ? "BLACK WINS" : "WHITE WINS"
+    if game.solo { return l10n.format("match.gameOver", game.moves) }
+    if game.draw || game.count(1) == game.count(2) { return l10n("match.draw") }
+    return game.count(1) > game.count(2) ? l10n("match.blackWins") : l10n("match.whiteWins")
+  }
+  private var versionText: String {
+    let info = Bundle.main.infoDictionary
+    let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
+    let build = info?["CFBundleVersion"] as? String ?? "1"
+    return l10n.format("settings.version", version, build)
   }
 
   var body: some View {
@@ -99,6 +105,7 @@ struct Home: View {
       ).ignoresSafeArea()
       if splash {
         Emblem(angle: angle).scaleEffect(y: vanish ? 0.01 : 1).opacity(vanish ? 0 : 1)
+          .accessibilityLabel(l10n("a11y.emblem"))
           .task {
             #if targetEnvironment(simulator)
               if let scene = ProcessInfo.processInfo.environment["ORIVERSI_CAPTURE"] {
@@ -139,21 +146,22 @@ struct Home: View {
     .foregroundStyle(Color(uiColor: playing ? UIColor.ink : UIColor.paper))
     .preferredColorScheme(playing ? .light : .dark)
     .tint(gold)
+    .environment(\.locale, l10n.locale)
     .sheet(isPresented: $shop) {
-      CoverShop(state: collection, ja: japanese) { cover in updateCollection { $0.equip(cover) } }
+      CoverShop(state: collection, l10n: l10n) { cover in updateCollection { $0.equip(cover) } }
     }
     .sheet(isPresented: $settings) { preferences }
-    .alert(t("保存データを読み込めません", "Cannot restore game"), isPresented: $corrupt) {
-      Button("OK") { save = Data() }
+    .alert(l10n("alert.corrupt"), isPresented: $corrupt) {
+      Button(l10n("common.ok")) { save = Data() }
     }
     .alert(
-      t("中断したゲームを上書きしますか？", "Replace saved game?"),
+      l10n("alert.replace"),
       isPresented: Binding(get: { replace != nil }, set: { if !$0 { replace = nil } })
     ) {
-      Button(t("開始", "Start"), role: .destructive) {
+      Button(l10n("alert.replace.start"), role: .destructive) {
         if let replace { start(replace, force: true) }
       }
-      Button(t("戻る", "Cancel"), role: .cancel) {}
+      Button(l10n("common.cancel"), role: .cancel) {}
     }
     .onChange(of: phase) { _, new in
       if new != .active {
@@ -186,81 +194,140 @@ struct Home: View {
   }
   var choices: some View {
     VStack(spacing: 15) {
-      Emblem()
-      Text("Oriversi").font(.system(size: 53, weight: .medium, design: .serif))
-      Text("FOLD. REVERSE. VANISH.").tracking(3).font(.caption2).foregroundStyle(gold)
+      Emblem().accessibilityLabel(l10n("a11y.emblem"))
+      Text(l10n("app.name")).font(.system(.largeTitle, design: .serif).weight(.medium))
+        .minimumScaleFactor(0.7)
+      Text(l10n("app.tagline")).tracking(3).font(.caption2).foregroundStyle(gold)
       Divider().padding(.vertical, 5)
       if !save.isEmpty {
-        Button(t("続きから", "Resume")) {
-          guard let g = try? JSONDecoder().decode(Game.self, from: save), g.valid, !g.ended else {
+        Button {
+          guard let g = try? JSONDecoder().decode(Game.self, from: save), g.valid, !g.ended,
+            !g.legal.isEmpty
+          else {
             corrupt = true
             return
           }
           game = g
           playing = true
           schedule()
+        } label: {
+          Label(l10n("home.resume"), systemImage: "play.fill")
         }.foregroundStyle(gold)
       }
       Button {
         shop = true
       } label: {
         Label(
-          t("裏面カバー", "Covers") + "   ·   \(collection.points) pt", systemImage: "square.stack.3d.up"
+          l10n("home.covers") + "   ·   " + l10n.format("home.points", collection.points),
+          systemImage: "square.stack.3d.up"
         )
       }.foregroundStyle(gold)
-      Button("1P    /    ENDLESS") { start(.endless) }
-      Button("2P    /    DUEL") { start(.duel) }
-      Menu("VS CPU") {
-        ForEach([Mode.easy, .normal, .hard], id: \.self) { m in
-          Button(m.rawValue.uppercased()) { start(m) }
-        }
+      Button {
+        start(.endless)
+      } label: {
+        Label(l10n("home.endless"), systemImage: "person")
       }
-      Menu(t("チュートリアル", "Tutorial")) {
+      Button {
+        start(.duel)
+      } label: {
+        Label(l10n("home.duel"), systemImage: "person.2")
+      }
+      Menu {
+        ForEach([Mode.easy, .normal, .hard], id: \.self) { m in
+          Button(cpuTitle(m)) { start(m) }
+        }
+      } label: {
+        Label(l10n("home.cpu"), systemImage: "cpu")
+      }
+      Menu {
         ForEach(0...min(max(0, learned), Lesson.steps.count - 1), id: \.self) { i in
           let l = Lesson.steps[i]
-          Button("\(l.chapter)  \(t(l.text,l.english))") { teach(i) }
+          Button("\(l.chapter)  \(l10n(l.key))") { teach(i) }
         }
+      } label: {
+        Label(l10n("home.tutorial"), systemImage: "book")
       }
       Divider()
       HStack {
-        Text("BEST   \(best)").monospacedDigit()
+        Text(l10n.format("home.best", best)).monospacedDigit()
         Spacer()
-        Button(t("設定・記録", "Settings & records")) { settings = true }
+        Button(l10n("home.settings")) { settings = true }
       }.font(.subheadline).foregroundStyle(gold)
     }.font(.headline).buttonStyle(.plain).padding(26).frame(maxWidth: 425)
   }
 
+  func cpuTitle(_ mode: Mode) -> String {
+    switch mode {
+    case .easy: return l10n("home.cpu.easy")
+    case .normal: return l10n("home.cpu.normal")
+    case .hard: return l10n("home.cpu.hard")
+    default: return mode.rawValue
+    }
+  }
+
+  func modeTitle(_ mode: Mode) -> String {
+    switch mode {
+    case .endless: return l10n("home.endless")
+    case .duel: return l10n("home.duel")
+    case .easy, .normal, .hard: return l10n("home.cpu") + " · " + cpuTitle(mode)
+    }
+  }
+
   func limit(_ label: String, _ binding: Binding<Int>, _ values: [Int]) -> some View {
     Picker(label, selection: binding) {
-      Text("∞").tag(0)
+      Text(l10n("settings.unlimited")).tag(0)
       ForEach(values, id: \.self) { Text(String($0)).tag($0) }
     }
   }
   var preferences: some View {
     NavigationStack {
       Form {
-        Section("RECORDS") {
-          Text("BEST   \(best)")
-          Text(last)
+        Section(l10n("settings.records")) {
+          Text(l10n.format("home.best", best))
+          Text(last.isEmpty ? l10n("settings.last.none") : last)
         }
-        Picker("Language", selection: $language) {
-          Text("Auto").tag("auto")
-          Text("日本語").tag("ja")
-          Text("English").tag("en")
+        Picker(l10n("settings.language"), selection: $language) {
+          Text(l10n("settings.language.auto")).tag(AppLanguage.auto.rawValue)
+          ForEach(AppLanguage.allCases.filter { $0 != .auto }) { item in
+            Text(item.nativeName).tag(item.rawValue)
+          }
         }
-        Toggle(t("効果音", "Sound"), isOn: $sound)
-        Toggle(t("触覚", "Haptics"), isOn: $touch)
-        Toggle(t("動きを短縮", "Reduce motion"), isOn: $short)
-        Toggle(t("配置補助", "Placement hints"), isOn: $marks)
-        Toggle(t("消滅予告", "Preview"), isOn: $preview)
-        Section("DUEL  /  CPU") {
-          Toggle(t("同一局面3回で引き分け", "Threefold draw"), isOn: $repetition)
-          limit(t("折り回数", "Folds per player"), $folds, [3, 5, 10])
-          limit(t("手数", "Moves"), $turns, [60, 100, 150])
-          limit(t("時間（分）", "Minutes"), $minutes, [5, 10, 15])
+        Toggle(l10n("settings.sound"), isOn: $sound)
+        Toggle(l10n("settings.haptics"), isOn: $touch)
+        Toggle(l10n("settings.reduceMotion"), isOn: $short)
+        Toggle(l10n("settings.hints"), isOn: $marks)
+        Toggle(l10n("settings.preview"), isOn: $preview)
+        Section(l10n("settings.duel")) {
+          Toggle(l10n("settings.repetition"), isOn: $repetition)
+          limit(l10n("settings.folds"), $folds, [3, 5, 10])
+          limit(l10n("settings.moves"), $turns, [60, 100, 150])
+          limit(l10n("settings.minutes"), $minutes, [5, 10, 15])
+          Text(l10n("settings.rules.note")).font(.footnote).foregroundStyle(.secondary)
         }
-      }.toolbar { Button("OK") { settings = false } }
+        Section(l10n("settings.about")) {
+          Text(versionText)
+          Text(l10n("settings.privacy.body")).font(.footnote)
+        }
+        Section {
+          Button(l10n("settings.reset"), role: .destructive) { resetProgress = true }
+        }
+      }
+      .navigationTitle(l10n("home.settings"))
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar { Button(l10n("common.done")) { settings = false } }
+      .alert(l10n("settings.reset.confirm"), isPresented: $resetProgress) {
+        Button(l10n("settings.reset.action"), role: .destructive) { clearProgress() }
+        Button(l10n("common.cancel"), role: .cancel) {}
+      }
     }
+  }
+
+  func clearProgress() {
+    save = Data()
+    best = 0
+    last = ""
+    learned = 0
+    savedCovers = Data()
   }
 
   var instruction: String {
@@ -271,12 +338,10 @@ struct Home: View {
       if lesson == 15, let first = game.legal.first {
         return "\(game.moves)/3   " + description(first)
       }
-      return "\(l.chapter)  ·  " + t(l.text, l.english)
+      return "\(l.chapter)  ·  " + l10n(l.key)
     }
-    if game.cpu { return "CPU …" }
-    return game.solo
-      ? t("辺と辺を結んで折る", "Drag edge to edge")
-      : t("タップで置く  ·  辺と辺を結んで折る", "Tap to place  ·  Drag edge to edge")
+    if game.cpu { return l10n("match.cpu") }
+    return game.solo ? l10n("match.instruction.solo") : l10n("match.instruction.duel")
   }
 
   var match: some View {
@@ -285,32 +350,38 @@ struct Home: View {
         Button {
           leave()
         } label: {
-          Label("Home", systemImage: "chevron.left")
+          Label(l10n("match.home"), systemImage: "chevron.left")
         }
         Spacer()
-        Text("Oriversi").font(.system(.title2, design: .serif))
+        Text(l10n("app.name")).font(.system(.title2, design: .serif))
         Spacer()
-        Text(lesson != nil ? "LESSON" : game.mode.rawValue.uppercased()).font(.caption)
+        Text(lesson != nil ? l10n("match.lesson") : modeTitle(game.mode)).font(.caption)
+          .lineLimit(1).minimumScaleFactor(0.7)
       }.padding(.horizontal)
       Spacer(minLength: 0)
       HStack(spacing: 18) {
         if game.solo {
-          Text("SCORE  \(game.moves)")
-          Text("BEST  \(max(best,game.moves))")
-          Text(game.next == 2 ? "NEXT  ○ ● ○" : "NEXT  ● ○ ●")
+          Text(l10n.format("match.score", game.moves))
+          Text(l10n.format("match.best", max(best, game.moves)))
+          Text(game.next == 2 ? "○ ● ○" : "● ○ ●")
+            .accessibilityLabel(game.next == 2 ? l10n("match.white") : l10n("match.black"))
         } else {
           Text("●  \(game.count(1))").foregroundStyle(game.turn == 1 ? gold : .secondary)
-          Text(game.turn == 1 ? "BLACK" : "WHITE").font(.caption)
+            .accessibilityLabel(l10n("match.black") + " \(game.count(1))")
+          Text(game.turn == 1 ? l10n("match.black") : l10n("match.white")).font(.caption)
           Text("\(game.count(2))  ○").foregroundStyle(game.turn == 2 ? gold : .secondary)
-          if game.rules.minutes > 0 { Text("\(max(0,game.rules.minutes*60-game.seconds))s") }
+            .accessibilityLabel(l10n("match.white") + " \(game.count(2))")
+          if game.rules.minutes > 0 {
+            Text(l10n.format("match.time", max(0, game.rules.minutes * 60 - game.seconds)))
+          }
         }
       }.font(.headline.monospacedDigit())
       Text(instruction).font(.subheadline).multilineTextAlignment(.center).frame(minHeight: 44)
         .padding(.horizontal)
       if game.solo && lesson == nil {
-        Text("\(collection.points) pt  ·  " + collection.selected.title(japanese)).font(
-          .caption.monospacedDigit()
-        ).foregroundStyle(gold)
+        Text(
+          l10n.format("home.points", collection.points) + "  ·  " + l10n(collection.selected.titleKey)
+        ).font(.caption.monospacedDigit()).foregroundStyle(gold)
       }
       Board(
         game: game, cover: collection.selected, lesson: lesson, animation: animation,
@@ -318,13 +389,13 @@ struct Home: View {
         hint: hint, submit: submit
       )
       .aspectRatio(1, contentMode: .fit)
+      .accessibilityLabel(l10n("match.board"))
+      .accessibilityHint(l10n("match.board.hint"))
       .accessibilityRepresentation { accessibleActions }
-      Text(
-        "MOVE  \(game.moves)     /     VANISHED  \(game.vanished)     /     MAX  \(game.largest)"
-      )
-      .font(.caption2.monospacedDigit()).foregroundStyle(gold)
+      Text(l10n.format("match.stats", game.moves, game.vanished, game.largest))
+        .font(.caption2.monospacedDigit()).foregroundStyle(gold)
       if game.ended && lesson == nil {
-        Button(t("もう一度", "Play again")) { start(game.mode, force: true) }.buttonStyle(
+        Button(l10n("match.playAgain")) { start(game.mode, force: true) }.buttonStyle(
           .borderedProminent)
       }
       Spacer(minLength: 0)
@@ -333,7 +404,7 @@ struct Home: View {
 
   var accessibleActions: some View {
     VStack {
-      if lesson == 11 { Button(t("吸着を解除", "Cancel snap")) { submit(nil) } }
+      if lesson == 11 { Button(l10n("match.cancelSnap")) { submit(nil) } }
       ForEach(
         game.legal + (lesson == 2 ? [.place(0)] : lesson == 12 ? [.fold(10)] : []), id: \.self
       ) { action in
@@ -347,11 +418,11 @@ struct Home: View {
 
   func description(_ action: Move) -> String {
     switch action {
-    case .place(let i): return t("置く", "Place") + " \(i%8+1), \(i/8+1)"
+    case .place(let i): return l10n.format("match.place", i % 8 + 1, i / 8 + 1)
     case .fold(let f):
       let c = Crease.all[f]
-      return t("折る", "Fold")
-        + " (\(c.a.x),\(c.a.y)) → (\(c.b.x),\(c.b.y))  −\(game.targets(action).count)"
+      return l10n.format(
+        "match.fold", c.a.x, c.a.y, c.b.x, c.b.y, game.targets(action).count)
     }
   }
 
@@ -404,20 +475,22 @@ struct Home: View {
     }
     holding = false
     guard let f else {
-      message = t("指を離さず反対の端へ", "Drag to the other edge")
+      message = l10n("match.drag")
       return
     }
     let hit = game.targets(.fold(f))
     let white = hit.filter { game.cells[$0] == 2 }.count
-    message = hit.isEmpty ? t("消える駒がありません", "No matches") : "● −\(hit.count-white)    ○ −\(white)"
-    if lesson == 11 { message = t("中央に戻して離そう", "Pull back and release") }
+    message =
+      hit.isEmpty
+      ? l10n("match.noMatches") : l10n.format("match.preview", hit.count - white, white)
+    if lesson == 11 { message = l10n("match.pullBack") }
     if lesson == 4 && f == 10 {
-      message += t("   点線を確認", "   Check outlines")
+      message += l10n("match.checkOutlines")
       holdTask = Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
         holding = true
-        message = t("指を離そう", "Release now")
+        message = l10n("match.release")
       }
     }
   }
@@ -431,7 +504,7 @@ struct Home: View {
         return
       }
       if let expected = step.expected, action != expected {
-        message = t("金色の印を使おう", "Follow the gold marks")
+        message = l10n("match.followGold")
         return
       }
       if lesson == 2 || lesson == 12 {
@@ -439,19 +512,19 @@ struct Home: View {
         return
       }
       if lesson == 4 && !holding {
-        message = t("横線を少し長く保とう", "Hold the line a moment")
+        message = l10n("match.holdLine")
         return
       }
     }
     if lesson == 15 && game.legal.first != action {
-      message = t("指定の折り線を試そう", "Try the indicated crease")
+      message = l10n("match.tryCrease")
       return
     }
     if let action { commit(action) }
   }
   func commit(_ move: Move) {
-    guard !game.targets(move).isEmpty else {
-      message = t("その手は使えません", "Invalid move")
+    guard !game.ended, !game.targets(move).isEmpty else {
+      message = l10n("match.invalid")
       return
     }
     animation = move
@@ -488,19 +561,19 @@ struct Home: View {
       return
     }
     if expired { game.ended = true }
-    if passes < game.passes { message = "PASS" }
+    if passes < game.passes { message = l10n("match.pass") }
     persist()
   }
   func persist() {
     guard lesson == nil else { return }
     if game.solo { best = max(best, game.moves) }
     if game.ended {
-      last = "\(game.mode.rawValue.uppercased())  ·  \(result)  ·  \(game.moves)"
+      last = "\(modeTitle(game.mode))  ·  \(result)  ·  \(game.moves)"
       save = Data()
     } else if let data = try? JSONEncoder().encode(game) {
       save = data
     } else {
-      message = t("保存できません", "Save failed")
+      message = l10n("match.saveFailed")
     }
   }
   func schedule() {
