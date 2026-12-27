@@ -36,4 +36,8 @@ struct CollectionState: Codable {
     }
     selected = cover
   }
+
+  var valid: Bool {
+    points >= 0 && owned.contains(.linen) && owned.contains(selected)
+  }
 }

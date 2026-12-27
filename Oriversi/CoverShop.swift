@@ -16,14 +16,7 @@ extension Cover {
     }
   }
 
-  func title(_ ja: Bool) -> String {
-    switch self {
-    case .linen: return ja ? "生成り" : "Linen"
-    case .indigo: return ja ? "藍の山並み" : "Indigo peaks"
-    case .vermilion: return ja ? "朱の風車" : "Vermilion pinwheel"
-    case .gilded: return ja ? "墨と金箔" : "Ink and gold"
-    }
-  }
+  var titleKey: String { "cover.\(rawValue)" }
 
   // Each square consists of two triangular facets.
   func facets(_ x: Int, _ y: Int) -> (Bool, Int, Int) {
@@ -39,7 +32,7 @@ extension Cover {
 
 struct CoverShop: View {
   let state: CollectionState
-  let ja: Bool
+  let l10n: L10n
   let equip: (Cover) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var pending: Cover?
@@ -48,12 +41,7 @@ struct CoverShop: View {
     NavigationStack {
       List {
         Section {
-          Text(
-            ja
-              ? "1Pで1回折るごとに1pt。折り返した紙の裏側にだけ柄が現れます。"
-              : "Earn 1 pt per Endless fold. Patterns appear only on the reverse side."
-          )
-          .font(.subheadline)
+          Text(l10n("shop.blurb")).font(.subheadline)
         }
         ForEach(Cover.allCases, id: \.self) { cover in
           let owned = state.owned.contains(cover)
@@ -78,31 +66,40 @@ struct CoverShop: View {
                   }
                 }
               }.frame(width: 72, height: 48).clipShape(RoundedRectangle(cornerRadius: 5))
-              Text(cover.title(ja))
+                .accessibilityHidden(true)
+              Text(l10n(cover.titleKey))
               Spacer()
               if active {
-                Image(systemName: "checkmark.circle.fill").accessibilityLabel(
-                  ja ? "使用中" : "Equipped")
+                Image(systemName: "checkmark.circle.fill").accessibilityLabel(l10n("shop.equipped"))
               } else {
-                Text(owned ? (ja ? "使う" : "Use") : "\(cover.price) pt")
+                Text(owned ? l10n("shop.use") : l10n.format("home.points", cover.price))
               }
             }
-          }.disabled(active || (!owned && state.points < cover.price))
+          }
+          .disabled(active || (!owned && state.points < cover.price))
+          .accessibilityLabel(shopLabel(cover, owned: owned, active: active))
         }
       }
-      .navigationTitle((ja ? "裏面カバー" : "Covers") + " · \(state.points) pt")
+      .navigationTitle(l10n("home.covers") + " · " + l10n.format("home.points", state.points))
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { Button(ja ? "閉じる" : "Done") { dismiss() } }
+      .toolbar { Button(l10n("common.done")) { dismiss() } }
       .alert(
-        ja ? "カバーを交換しますか？" : "Redeem cover?",
+        l10n("shop.redeem.title"),
         isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
         presenting: pending
       ) { item in
-        Button(ja ? "交換して使う" : "Redeem and equip") { equip(item) }
-        Button(ja ? "キャンセル" : "Cancel", role: .cancel) {}
+        Button(l10n("shop.redeem.action")) { equip(item) }
+        Button(l10n("common.cancel"), role: .cancel) {}
       } message: { item in
-        Text("\(item.title(ja))   ·   \(item.price) pt")
+        Text(l10n(item.titleKey) + "   ·   " + l10n.format("home.points", item.price))
       }
     }.preferredColorScheme(.light).tint(Color(uiColor: .jade))
+  }
+
+  private func shopLabel(_ cover: Cover, owned: Bool, active: Bool) -> String {
+    let title = l10n(cover.titleKey)
+    if active { return title + ", " + l10n("shop.equipped") }
+    if owned { return title + ", " + l10n("shop.use") }
+    return title + ", " + l10n.format("home.points", cover.price)
   }
 }

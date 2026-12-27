@@ -1,0 +1,19 @@
+name: Core tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check release metadata
+        run: python3 Scripts/check_release.py
+      - name: Test Swift core
+        run: swift test
